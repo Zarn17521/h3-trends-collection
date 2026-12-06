@@ -14,7 +14,7 @@ A cross-platform fashion shopping app starter for Android and iOS, built with Ex
 - Home screen, category filters and product search
 - Product cards and product detail/size selection
 - Shopping bag with quantity controls
-- Checkout form preview with KPay, WavePay and Cash on Delivery choices
+- Checkout form preview with Cash on Delivery (COD) as the only payment method
 - Demo products and illustrative MMK prices
 
 ## Run locally
@@ -26,7 +26,7 @@ A cross-platform fashion shopping app starter for Android and iOS, built with Ex
 ## Important before launch
 This repository currently contains a frontend prototype. Product data, user accounts, order persistence, stock management, payment verification and push notifications are not connected yet.
 
-Do not collect real payments in the prototype. For production, configure a secured backend (for example Supabase), owner-controlled merchant payment details, order records, image storage, privacy policy and customer support details. KPay/WavePay should only be marked paid after the shop verifies the transfer or integrates an approved merchant API. Never store payment PINs or OTPs.
+The shop accepts Cash on Delivery (COD) only. Customers pay cash when the order is delivered. KPay and WavePay options and payment-proof verification are intentionally excluded. This repository currently contains a frontend prototype, so checkout is only a preview until a secured backend is connected. For production, configure order records, stock management, image storage, a privacy policy and customer support details.
 
 ## Build
 Use EAS Build after configuring the Expo account and app signing credentials:
