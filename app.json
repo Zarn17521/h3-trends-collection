@@ -1,0 +1,22 @@
+{
+  "expo": {
+    "name": "H3 Trends Collection",
+    "slug": "h3-trends-collection",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "backgroundColor": "#171512"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.h3trends.collection"
+    },
+    "android": {
+      "package": "com.h3trends.collection",
+      "adaptiveIcon": {
+        "backgroundColor": "#171512"
+      }
+    }
+  }
+}
