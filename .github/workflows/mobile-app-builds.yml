@@ -1,6 +1,13 @@
 name: Build H3 Trends Mobile Apps
 
 on:
+  push:
+    branches:
+      - "codex/mobile-app-builds"
+    paths:
+      - "App.tsx"
+      - "admin/**"
+      - ".github/workflows/mobile-app-builds.yml"
   pull_request:
     paths:
       - "App.tsx"
