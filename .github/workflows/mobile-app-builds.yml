@@ -32,7 +32,7 @@ permissions:
 
 jobs:
   customer-apk:
-    if: ${{ github.event_name == 'pull_request' || inputs.target == 'both' || inputs.target == 'customer-apk' }}
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' || inputs.target == 'both' || inputs.target == 'customer-apk' }}
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
@@ -128,7 +128,7 @@ jobs:
           retention-days: 14
 
   admin-ipa:
-    if: ${{ github.event_name == 'pull_request' || inputs.target == 'both' || inputs.target == 'admin-ipa' }}
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' || inputs.target == 'both' || inputs.target == 'admin-ipa' }}
     runs-on: macos-latest
     steps:
       - name: Check out source
