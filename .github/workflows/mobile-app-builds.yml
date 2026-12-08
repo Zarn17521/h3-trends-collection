@@ -1,0 +1,126 @@
+name: Build H3 Trends Mobile Apps
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Which app to build
+        required: true
+        type: choice
+        options:
+          - both
+          - customer-apk
+          - admin-ipa
+        default: both
+
+permissions:
+  contents: read
+
+jobs:
+  customer-apk:
+    if: ${{ inputs.target == 'both' || inputs.target == 'customer-apk' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install JavaScript dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Check required Supabase build variables
+        env:
+          SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+        run: |
+          test -n "$SUPABASE_URL" || (echo "Missing GitHub secret EXPO_PUBLIC_SUPABASE_URL" && exit 1)
+          test -n "$SUPABASE_ANON_KEY" || (echo "Missing GitHub secret EXPO_PUBLIC_SUPABASE_ANON_KEY" && exit 1)
+
+      - name: Generate Android project
+        env:
+          EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+        run: npx expo prebuild --platform android --non-interactive
+
+      - name: Build installable debug APK
+        working-directory: android
+        env:
+          EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload customer APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: h3-trends-customer-android-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  admin-ipa:
+    if: ${{ inputs.target == 'both' || inputs.target == 'admin-ipa' }}
+    runs-on: macos-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Admin dependencies
+        working-directory: admin
+        run: |
+          npm install --no-audit --no-fund
+          npm install --no-save @capacitor/cli @capacitor/core @capacitor/ios
+
+      - name: Build Admin web assets
+        working-directory: admin
+        run: npm run build
+
+      - name: Generate iOS wrapper
+        working-directory: admin
+        run: |
+          npx cap add ios
+          npx cap sync ios
+
+      - name: Build unsigned iOS app
+        working-directory: admin
+        run: |
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package unsigned IPA for SideStore signing
+        working-directory: admin
+        run: |
+          mkdir -p ipa/Payload
+          cp -R build/Build/Products/Release-iphoneos/App.app ipa/Payload/App.app
+          cd ipa
+          zip -r ../H3-Trends-Admin-unsigned.ipa Payload
+
+      - name: Upload Admin IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: h3-trends-admin-unsigned-ipa
+          path: admin/H3-Trends-Admin-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
