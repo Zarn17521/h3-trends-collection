@@ -46,24 +46,21 @@ jobs:
         run: npm install --no-audit --no-fund
 
       - name: Check required Supabase build variables
-        id: check-secrets
         env:
           SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
         run: |
-          if [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_ANON_KEY" ]; then
-            echo "available=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "available=false" >> "$GITHUB_OUTPUT"
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
             echo "::error::Missing EXPO_PUBLIC_SUPABASE_URL or EXPO_PUBLIC_SUPABASE_ANON_KEY repository secret."
             exit 1
           fi
 
       - name: Generate Android project
         env:
+          CI: "1"
           EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
           EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
-        run: npx expo prebuild --platform android --non-interactive
+        run: npx expo prebuild --platform android
 
       - name: Configure standalone Release APK signing
         working-directory: android
@@ -74,13 +71,15 @@ jobs:
 
           path = Path("app/build.gradle")
           source = path.read_text()
-          match = re.search(r"(?m)^(\\s*)release\\s*\\{\\s*$", source)
+          pattern = r"(?m)^(\s*)release\s*\{"
+          match = re.search(pattern, source)
           if not match:
-              raise SystemExit("Could not find the Android release buildType block")
+              raise SystemExit("Could not find release buildType block in app/build.gradle")
           indent = match.group(1) + "    "
-          insertion = f"\\n{indent}signingConfig signingConfigs.debug"
+          insertion = f"\n{indent}signingConfig signingConfigs.debug"
           source = source[:match.end()] + insertion + source[match.end():]
           path.write_text(source)
+          print("Configured debug signing for standalone release APK")
           PY
 
       - name: Build standalone Release APK with embedded JavaScript bundle
@@ -134,13 +133,13 @@ jobs:
       - name: Build unsigned iOS app
         working-directory: admin
         run: |
-          xcodebuild \\
-            -project ios/App/App.xcodeproj \\
-            -scheme App \\
-            -configuration Release \\
-            -sdk iphoneos \\
-            -derivedDataPath build \\
-            CODE_SIGNING_ALLOWED=NO \\
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
             build
 
       - name: Package unsigned IPA for SideStore signing
