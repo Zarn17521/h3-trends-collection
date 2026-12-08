@@ -62,6 +62,24 @@ jobs:
           EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
         run: npx expo prebuild --platform android
 
+      - name: Prefer Google-hosted Maven Central mirror for Android builds
+        working-directory: android
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("settings.gradle")
+          source = path.read_text()
+          marker = "pluginManagement {"
+          mirror = 'pluginManagement {\n    repositories {\n        maven { url "https://maven-central.storage-download.googleapis.com/maven2" }\n        google()\n        gradlePluginPortal()\n        mavenCentral()\n    }\n'
+          if marker in source:
+              source = source.replace(marker, mirror, 1)
+          else:
+              source = mirror + "}\n\n" + source
+          path.write_text(source)
+          print("Added Google-hosted Maven Central mirror ahead of Maven Central")
+          PY
+
       - name: Configure standalone Release APK signing
         working-directory: android
         run: |
