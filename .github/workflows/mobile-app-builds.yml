@@ -55,32 +55,51 @@ jobs:
             echo "available=true" >> "$GITHUB_OUTPUT"
           else
             echo "available=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Add EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY as GitHub Actions repository secrets to build the customer APK."
+            echo "::error::Missing EXPO_PUBLIC_SUPABASE_URL or EXPO_PUBLIC_SUPABASE_ANON_KEY repository secret."
+            exit 1
           fi
 
       - name: Generate Android project
-        if: steps.check-secrets.outputs.available == 'true'
         env:
           EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
           EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
         run: npx expo prebuild --platform android --non-interactive
 
-      - name: Build installable debug APK
-        if: steps.check-secrets.outputs.available == 'true'
+      - name: Configure standalone Release APK signing
+        working-directory: android
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          path = Path("app/build.gradle")
+          source = path.read_text()
+          match = re.search(r"(?m)^(\\s*)release\\s*\\{\\s*$", source)
+          if not match:
+              raise SystemExit("Could not find the Android release buildType block")
+          indent = match.group(1) + "    "
+          insertion = f"\\n{indent}signingConfig signingConfigs.debug"
+          source = source[:match.end()] + insertion + source[match.end():]
+          path.write_text(source)
+          PY
+
+      - name: Build standalone Release APK with embedded JavaScript bundle
         working-directory: android
         env:
           EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
           EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew --no-daemon clean assembleRelease
+
+      - name: Verify APK exists
+        run: test -s android/app/build/outputs/apk/release/app-release.apk
 
       - name: Upload customer APK
-        if: steps.check-secrets.outputs.available == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: h3-trends-customer-android-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -115,13 +134,13 @@ jobs:
       - name: Build unsigned iOS app
         working-directory: admin
         run: |
-          xcodebuild \
-            -project ios/App/App.xcodeproj \
-            -scheme App \
-            -configuration Release \
-            -sdk iphoneos \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO \
+          xcodebuild \\
+            -project ios/App/App.xcodeproj \\
+            -scheme App \\
+            -configuration Release \\
+            -sdk iphoneos \\
+            -derivedDataPath build \\
+            CODE_SIGNING_ALLOWED=NO \\
             build
 
       - name: Package unsigned IPA for SideStore signing
