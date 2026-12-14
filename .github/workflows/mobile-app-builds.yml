@@ -1,0 +1,184 @@
+name: Build H3 Trends Mobile Apps
+
+on:
+  push:
+    branches:
+      - "codex/mobile-app-builds"
+    paths:
+      - "App.tsx"
+      - "admin/**"
+      - ".github/workflows/mobile-app-builds.yml"
+  pull_request:
+    paths:
+      - "App.tsx"
+      - "app.json"
+      - "package.json"
+      - "admin/**"
+      - ".github/workflows/mobile-app-builds.yml"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Which app to build
+        required: true
+        type: choice
+        options:
+          - both
+          - customer-apk
+          - admin-ipa
+        default: both
+
+permissions:
+  contents: read
+
+jobs:
+  customer-apk:
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' || inputs.target == 'both' || inputs.target == 'customer-apk' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install JavaScript dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Check required Supabase build variables
+        env:
+          SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::error::Missing EXPO_PUBLIC_SUPABASE_URL or EXPO_PUBLIC_SUPABASE_ANON_KEY repository secret."
+            exit 1
+          fi
+
+      - name: Generate Android project
+        env:
+          CI: "1"
+          EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+        run: npx expo prebuild --platform android
+
+      - name: Prefer Google-hosted Maven Central mirror for Android builds
+        working-directory: android
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("settings.gradle")
+          source = path.read_text()
+          marker = "pluginManagement {"
+          mirror = 'pluginManagement {\n    repositories {\n        maven { url "https://maven-central.storage-download.googleapis.com/maven2" }\n        google()\n        gradlePluginPortal()\n        mavenCentral()\n    }\n'
+          if marker in source:
+              source = source.replace(marker, mirror, 1)
+          else:
+              source = mirror + "}\n\n" + source
+          path.write_text(source)
+          print("Added Google-hosted Maven Central mirror ahead of Maven Central")
+          PY
+
+      - name: Configure standalone Release APK signing
+        working-directory: android
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          path = Path("app/build.gradle")
+          source = path.read_text()
+          pattern = r"(?m)^(\s*)release\s*\{"
+          match = re.search(pattern, source)
+          if not match:
+              raise SystemExit("Could not find release buildType block in app/build.gradle")
+          indent = match.group(1) + "    "
+          insertion = f"\n{indent}signingConfig signingConfigs.debug"
+          source = source[:match.end()] + insertion + source[match.end():]
+          path.write_text(source)
+          print("Configured debug signing for standalone release APK")
+          PY
+
+      - name: Build standalone Release APK with embedded JavaScript bundle
+        working-directory: android
+        env:
+          EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon clean assembleRelease
+
+      - name: Verify APK exists
+        run: test -s android/app/build/outputs/apk/release/app-release.apk
+
+      - name: Upload customer APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: h3-trends-customer-android-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  admin-ipa:
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' || inputs.target == 'both' || inputs.target == 'admin-ipa' }}
+    runs-on: macos-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Admin dependencies
+        working-directory: admin
+        run: |
+          npm install --no-audit --no-fund
+          npm install --no-save @capacitor/cli@8.6.3 @capacitor/core@8.6.3 @capacitor/ios@8.6.3
+
+      - name: Build Admin web assets
+        working-directory: admin
+        run: npm run build
+
+      - name: Generate iOS wrapper
+        working-directory: admin
+        run: |
+          npx cap add ios
+          npx cap sync ios
+
+      - name: Build unsigned iOS app
+        working-directory: admin
+        run: |
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package unsigned IPA for SideStore signing
+        working-directory: admin
+        run: |
+          mkdir -p ipa/Payload
+          cp -R build/Build/Products/Release-iphoneos/App.app ipa/Payload/App.app
+          cd ipa
+          zip -r ../H3-Trends-Admin-unsigned.ipa Payload
+
+      - name: Upload Admin IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: h3-trends-admin-unsigned-ipa
+          path: admin/H3-Trends-Admin-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
