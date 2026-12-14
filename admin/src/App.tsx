@@ -15,7 +15,7 @@ type Order = {
   payment_method: string; payment_status: string; order_status: string; total_mmk: number; created_at: string;
   order_items?: { product_name: string; selected_size: string; selected_color: string; quantity: number }[];
 };
-type VariantDraft = { size: string; color: string; stock_quantity: string };
+type VariantDraft = { id?: string; size: string; color: string; stock_quantity: string };
 const statuses = ["pending", "confirmed", "preparing", "shipped", "delivered", "cancelled"];
 const money = (n: number) => Number(n || 0).toLocaleString("en-US") + " Ks";
 const getCategoryName = (value: Product["categories"]) => Array.isArray(value) ? value[0]?.name ?? "Category မရှိ" : value?.name ?? "Category မရှိ";
@@ -113,7 +113,7 @@ export default function App() {
     setEditingId(product.id); setProductName(product.name); setBrand(product.brand);
     setDescription(product.description ?? ""); setPrice(String(product.price_mmk));
     setCategoryId(product.category_id ?? ""); setActive(product.is_active); setFeatured(product.is_featured);
-    setImageFiles([]); setVariants([{ size: "", color: "", stock_quantity: "0" }]);
+    setImageFiles([]); setVariants((product.product_variants ?? []).map(v => ({ id: v.id, size: v.size, color: v.color, stock_quantity: String(v.stock_quantity) })));
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -137,6 +137,8 @@ export default function App() {
     if (!productName.trim() || !brand.trim() || !price || Number(price) < 0 || !categoryId) {
       setMessage("ပစ္စည်းအမည်၊ Brand၊ Category နဲ့ မှန်ကန်တဲ့ ဈေးနှုန်း ဖြည့်ပါ။"); return;
     }
+    const rows = variants.filter(v => v.size.trim()).map(v => ({ ...("id" in v && v.id ? { id: v.id } : {}), size: v.size.trim(), color: v.color.trim(), stock_quantity: Math.max(0, Math.floor(Number(v.stock_quantity) || 0)), is_active: true }));
+    if (!rows.length) { setMessage("Size အနည်းဆုံးတစ်ခု ထည့်ပါ။"); return; }
     setSaving(true); setMessage("");
     try {
       const values = { name: productName.trim(), brand: brand.trim(), description: description.trim(), price_mmk: Math.round(Number(price)), category_id: categoryId, is_active: active, is_featured: featured };
@@ -158,10 +160,18 @@ export default function App() {
         const { error } = await supabase.from("products").update({ image_urls: urls }).eq("id", productId);
         if (error) throw error;
       }
-      if (!editingId) {
-        const rows = variants.filter(v => v.size.trim()).map(v => ({ product_id: productId, size: v.size.trim(), color: v.color.trim(), stock_quantity: Math.max(0, Math.floor(Number(v.stock_quantity) || 0)), is_active: true }));
-        if (!rows.length) throw new Error("Size အနည်းဆုံးတစ်ခု ထည့်ပါ။");
-        const { error } = await supabase.from("product_variants").insert(rows);
+      const existingVariants = products.find(p => p.id === productId)?.product_variants ?? [];
+      const retainedIds = rows.flatMap(row => row.id ? [row.id] : []);
+      const removedIds = existingVariants.filter(v => !retainedIds.includes(v.id)).map(v => v.id);
+      for (const row of rows) {
+        const variantValues = { product_id: productId, size: row.size, color: row.color, stock_quantity: row.stock_quantity, is_active: true };
+        const result = row.id
+          ? await supabase.from("product_variants").update(variantValues).eq("id", row.id)
+          : await supabase.from("product_variants").insert(variantValues);
+        if (result.error) throw result.error;
+      }
+      if (removedIds.length) {
+        const { error } = await supabase.from("product_variants").delete().in("id", removedIds);
         if (error) throw error;
       }
       setMessage(editingId ? "Product ပြင်ဆင်ပြီးပါပြီ။" : "Product အသစ် ထည့်ပြီးပါပြီ။");
